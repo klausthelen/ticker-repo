@@ -1,0 +1,222 @@
+openapi: 3.0.3
+info:
+  title: Ticker Dividend Calculator API
+  description: >
+    API for managing stock tickers and calculating expected dividend payments
+    based on fractional share purchases.
+  version: 1.0.0
+
+paths:
+  /api/v1/tickers:
+    post:
+      summary: Create or overwrite tickers
+      description: >
+        Accepts an array of ticker objects and persists them in Redis.
+        If a ticker already exists, it is overwritten with the new data.
+      operationId: upsertTickers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/TickerInput'
+            example:
+              - ticker: VOO
+                stockValueUsd: 520.75
+                dividendYieldPercentage: 1.32
+                dividendPaymentDate: "2026-06-30"
+      responses:
+        '201':
+          description: Tickers created or overwritten successfully.
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: Retrieve all tickers
+      description: >
+        Returns a list of all saved tickers. An optional query parameter
+        `ticker` can be supplied to filter results by exact match.
+      operationId: getTickers
+      parameters:
+        - name: ticker
+          in: query
+          required: false
+          description: Filter results by exact ticker symbol match.
+          schema:
+            type: string
+            example: VOO
+      responses:
+        '200':
+          description: A list of ticker records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TickerRecord'
+              example:
+                - ticker: VOO
+                  stockValueUsd: 520.75
+                  dividendYieldPercentage: 1.32
+                  dividendPaymentDate: "2026-06-30"
+        '400':
+          description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/orders:
+    post:
+      summary: Submit a purchase order and calculate expected dividend
+      description: >
+        Accepts a purchase order with a ticker symbol and the total amount
+        to invest in USD. Returns the number of fractional shares that would
+        be acquired and the expected dividend payment, calculated as:
+
+          fractionalShares = amountRequestUsd / stockValueUsd
+
+          expectedDividend = fractionalShares * (stockValueUsd * (dividendYieldPercentage / 100))
+
+        All financial output values are returned with high decimal precision.
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+            example:
+              ticker: VOO
+              amountRequestUsd: 1000
+      responses:
+        '200':
+          description: Order calculation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResult'
+              example:
+                ticker: VOO
+                amountRequestUsd: 1000
+                stockValueUsd: 520.75
+                dividendYieldPercentage: 1.32
+                dividendPaymentDate: "2026-06-30"
+                fractionalShares: 1.920887247028509
+                expectedDividendUsd: 6.876139758342224
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Ticker not found in the store.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    TickerInput:
+      type: object
+      required:
+        - ticker
+        - stockValueUsd
+        - dividendYieldPercentage
+        - dividendPaymentDate
+      properties:
+        ticker:
+          type: string
+          description: Stock ticker symbol (e.g., VOO, AAPL).
+          example: VOO
+        stockValueUsd:
+          type: number
+          format: double
+          description: Current market price of one share in USD.
+          example: 520.75
+        dividendYieldPercentage:
+          type: number
+          format: double
+          description: Annual dividend yield expressed as a percentage.
+          example: 1.32
+        dividendPaymentDate:
+          type: string
+          format: date
+          description: Expected dividend payment date in ISO 8601 format (YYYY-MM-DD).
+          example: "2026-06-30"
+
+    TickerRecord:
+      allOf:
+        - $ref: '#/components/schemas/TickerInput'
+
+    OrderInput:
+      type: object
+      required:
+        - ticker
+        - amountRequestUsd
+      properties:
+        ticker:
+          type: string
+          description: Stock ticker symbol to purchase.
+          example: VOO
+        amountRequestUsd:
+          type: integer
+          description: Total amount of money to invest, in whole USD.
+          example: 1000
+
+    OrderResult:
+      type: object
+      properties:
+        ticker:
+          type: string
+          description: Stock ticker symbol.
+          example: VOO
+        amountRequestUsd:
+          type: integer
+          description: Total investment amount in USD as provided in the request.
+          example: 1000
+        stockValueUsd:
+          type: number
+          format: double
+          description: Share price used for the calculation.
+          example: 520.75
+        dividendYieldPercentage:
+          type: number
+          format: double
+          description: Dividend yield percentage used for the calculation.
+          example: 1.32
+        dividendPaymentDate:
+          type: string
+          format: date
+          description: Expected dividend payment date.
+          example: "2026-06-30"
+        fractionalShares:
+          type: number
+          format: double
+          description: >
+            Number of fractional shares acquired.
+            Calculated as: amountRequestUsd / stockValueUsd.
+          example: 1.920887247028509
+        expectedDividendUsd:
+          type: number
+          format: double
+          description: >
+            Expected dividend payment in USD with high decimal precision.
+            Calculated as: fractionalShares * (stockValueUsd * (dividendYieldPercentage / 100)).
+          example: 6.876139758342224
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+          example: Ticker 'XYZ' not found.
