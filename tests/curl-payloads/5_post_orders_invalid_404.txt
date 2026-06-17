@@ -1,0 +1,6 @@
+curl -s -X POST http://localhost:8080/api/v1/orders \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ticker": "INVALID",
+    "amountRequestUsd": 1000
+  }'

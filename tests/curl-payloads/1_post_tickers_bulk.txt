@@ -1,0 +1,16 @@
+curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/api/v1/tickers \
+  -H "Content-Type: application/json" \
+  -d '[
+    {
+      "ticker": "VOO",
+      "stockValueUsd": 500.00,
+      "dividendYieldPercentage": 1.5,
+      "dividendPaymentDate": "2026-06-30"
+    },
+    {
+      "ticker": "QQQM",
+      "stockValueUsd": 180.00,
+      "dividendYieldPercentage": 0.8,
+      "dividendPaymentDate": "2026-09-15"
+    }
+  ]'
