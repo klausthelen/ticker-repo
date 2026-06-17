@@ -8,17 +8,19 @@ COPY build.gradle settings.gradle ./
 COPY gradle ./gradle
 
 # Pre-fetch dependencies without compiling application sources.
-RUN gradle dependencies --no-daemon --quiet || true
+RUN gradle dependencies --no-daemon --quiet \
+    -Dorg.gradle.jvmargs="-Xmx512m -Xms256m" || true
 
 # Copy the full source tree and assemble the executable JAR.
 COPY src ./src
-RUN gradle bootJar --no-daemon --no-build-cache -q
+RUN gradle bootJar --no-daemon --no-build-cache -q \
+    -Dorg.gradle.jvmargs="-Xmx512m -Xms256m"
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
-FROM eclipse-temurin:17-jre-alpine AS runtime
+FROM eclipse-temurin:17-jre-jammy AS runtime
 
 # Create a non-root user for running the application.
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN groupadd -r appgroup && useradd -r -g appgroup appuser
 
 WORKDIR /app
 
