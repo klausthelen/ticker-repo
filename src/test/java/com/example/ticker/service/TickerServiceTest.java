@@ -1,7 +1,10 @@
 package com.example.ticker.service;
 
+import com.example.ticker.dto.OrderRequestDTO;
+import com.example.ticker.dto.OrderResponseDTO;
 import com.example.ticker.dto.TickerRequestDTO;
 import com.example.ticker.dto.TickerResponseDTO;
+import com.example.ticker.exception.TickerNotFoundException;
 import com.example.ticker.model.TickerData;
 import com.example.ticker.repository.TickerRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,11 +16,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -171,5 +176,79 @@ class TickerServiceTest {
         tickerService.findAll(Optional.of("VOO"));
 
         verify(tickerRepository, org.mockito.Mockito.never()).findAll();
+    }
+
+    // ── calculateOrder ───────────────────────────────────────────────────────
+
+    @Test
+    void calculateOrder_shouldReturnCorrectFractionalSharesAndExpectedDividend() {
+        // stockValueUsd=500.00, dividendYieldPercentage=1.5, amountRequestUsd=1000
+        // fractionalShares    = 1000 / 500.00                  = 2.0000
+        // dividendPerShare    = 500.00 * (1.5 / 100)           = 7.5000
+        // expectedDividendUsd = 2.0000 * 7.5000                = 15.0000
+        TickerData ticker = new TickerData("VOO",
+                new BigDecimal("500.00"),
+                new BigDecimal("1.5"),
+                LocalDate.of(2026, 6, 30));
+        when(tickerRepository.findById("VOO")).thenReturn(Optional.of(ticker));
+
+        OrderResponseDTO result = tickerService.calculateOrder(new OrderRequestDTO("VOO", 1000));
+
+        assertThat(result.fractionalShares())
+                .isEqualByComparingTo(new BigDecimal("2.0000"));
+        assertThat(result.expectedDividendUsd())
+                .isEqualByComparingTo(new BigDecimal("15.0000"));
+    }
+
+    @Test
+    void calculateOrder_shouldApplyHalfUpRoundingOnFractionalShares() {
+        // amountRequestUsd=100, stockValueUsd=3.00
+        // exact = 33.333... → rounded HALF_UP to scale 4 → 33.3333
+        TickerData ticker = new TickerData("VOO",
+                new BigDecimal("3.00"),
+                new BigDecimal("2.0"),
+                LocalDate.of(2026, 6, 30));
+        when(tickerRepository.findById("VOO")).thenReturn(Optional.of(ticker));
+
+        OrderResponseDTO result = tickerService.calculateOrder(new OrderRequestDTO("VOO", 100));
+
+        assertThat(result.fractionalShares())
+                .isEqualByComparingTo(new BigDecimal("33.3333"));
+    }
+
+    @Test
+    void calculateOrder_shouldPopulateAllResponseFieldsFromRepository() {
+        when(tickerRepository.findById("VOO")).thenReturn(Optional.of(voo));
+
+        OrderResponseDTO result = tickerService.calculateOrder(new OrderRequestDTO("VOO", 1000));
+
+        assertThat(result.ticker()).isEqualTo("VOO");
+        assertThat(result.amountRequestUsd()).isEqualTo(1000);
+        assertThat(result.stockValueUsd()).isEqualByComparingTo("520.75");
+        assertThat(result.dividendYieldPercentage()).isEqualByComparingTo("1.32");
+        assertThat(result.dividendPaymentDate()).isEqualTo(LocalDate.of(2026, 6, 30));
+    }
+
+    @Test
+    void calculateOrder_shouldUseScaleOfFourOnExpectedDividend() {
+        TickerData ticker = new TickerData("VOO",
+                new BigDecimal("500.00"),
+                new BigDecimal("1.5"),
+                LocalDate.of(2026, 6, 30));
+        when(tickerRepository.findById("VOO")).thenReturn(Optional.of(ticker));
+
+        OrderResponseDTO result = tickerService.calculateOrder(new OrderRequestDTO("VOO", 1000));
+
+        assertThat(result.expectedDividendUsd().scale()).isEqualTo(4);
+        assertThat(result.fractionalShares().scale()).isEqualTo(4);
+    }
+
+    @Test
+    void calculateOrder_shouldThrowTickerNotFoundExceptionWhenTickerDoesNotExist() {
+        when(tickerRepository.findById("XYZ")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> tickerService.calculateOrder(new OrderRequestDTO("XYZ", 1000)))
+                .isInstanceOf(TickerNotFoundException.class)
+                .hasMessage("Ticker 'XYZ' not found.");
     }
 }
