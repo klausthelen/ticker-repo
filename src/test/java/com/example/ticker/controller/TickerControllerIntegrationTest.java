@@ -104,4 +104,30 @@ class TickerControllerIntegrationTest {
                 .andExpect(jsonPath("$[0].dividendYieldPercentage").value("1.32"))
                 .andExpect(jsonPath("$[0].dividendPaymentDate").value("2026-06-30"));
     }
+
+    @Test
+    void shouldCalculateDividendsCorrectly() throws Exception {
+        // VOO: stockValueUsd=500.00, dividendYieldPercentage=1.5
+        // amountRequestUsd=1000
+        // fractionalShares = 1000 / 500.00 = 2.0000
+        // expectedDividendUsd = 2.0000 * (500.00 * (1.5 / 100)) = 2.0000 * 7.50 = 15.0000
+        TickerData vooOrder = new TickerData("VOO",
+                new BigDecimal("500.00"),
+                new BigDecimal("1.5"),
+                LocalDate.of(2026, 6, 30));
+
+        when(tickerRepository.findById("VOO")).thenReturn(Optional.of(vooOrder));
+
+        Map<String, Object> orderRequest = new LinkedHashMap<>();
+        orderRequest.put("ticker", "VOO");
+        orderRequest.put("amountRequestUsd", 1000);
+
+        mockMvc.perform(post("/api/v1/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(orderRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticker").value("VOO"))
+                .andExpect(jsonPath("$.fractionalShares").value("2.0000"))
+                .andExpect(jsonPath("$.expectedDividendUsd").value("15.0000"));
+    }
 }
